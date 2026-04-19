@@ -1,0 +1,89 @@
+spring:
+  application:
+    name: aws-order-service
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    deserialization:
+      fail-on-unknown-properties: false
+
+server:
+  port: 8080
+  error:
+    include-message: always
+
+# AWS configuration
+aws:
+  region: eu-west-2
+  # endpoint: http://localhost:4566   # Uncomment for LocalStack
+  dynamodb:
+    orders-table-name:       ${ORDERS_TABLE_NAME:orders}
+    # Outbox table — written atomically with every order via TransactWriteItems.
+    # DynamoDB Streams on this table trigger the outbox Lambda to publish to SNS.
+    outbox-events-table-name: ${OUTBOX_EVENTS_TABLE_NAME:outbox-events}
+  sqs:
+    orders-queue-name: ${ORDERS_QUEUE_NAME:orders-queue}
+    orders-dlq-name:   ${ORDERS_DLQ_NAME:orders-dlq}
+  # sns.orders-topic-arn is no longer consumed by the Spring Boot app directly.
+  # The outbox Lambda publishes to SNS. Keeping this property so the SQS listener
+  # (OrderQueueListener) can still resolve the topic ARN if needed for status updates.
+  sns:
+    orders-topic-arn:  ${ORDERS_TOPIC_ARN:}
+
+# Spring Cloud AWS - SQS listener configuration
+spring.cloud.aws:
+  region:
+    static: ${aws.region}
+  sqs:
+    listener:
+      max-concurrent-messages: 10
+      max-messages-per-poll: 10
+      poll-timeout: 10s
+      acknowledgement-mode: ON_SUCCESS
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics, prometheus
+  endpoint:
+    health:
+      show-details: always
+
+logging:
+  level:
+    com.orders: INFO
+    software.amazon.awssdk: WARN
+    io.awspring.cloud: INFO
+
+---
+otel:
+  otlp:
+    endpoint: http://localhost:4317   # address of the ADOT Collector
+
+# Only needed if the collector is remote; leave empty for local/test
+# LocalStack profile (run with: --spring.profiles.active=local)
+# All spring: keys merged into one block — YAML does not allow duplicate keys
+spring:
+  config:
+    activate:
+      on-profile: local
+  cloud:
+    aws:
+      region:
+        static: eu-west-2
+      endpoint: http://localhost:4566   # redirects ALL Spring Cloud AWS clients to LocalStack
+      credentials:
+        access-key: test
+        secret-key: test
+
+aws:
+  endpoint: http://localhost:4566
+  dynamodb:
+    orders-table-name:        orders
+    outbox-events-table-name: outbox-events
+  sqs:
+    orders-queue-name: orders-queue
+    orders-dlq-name:   orders-dlq
+  sns:
+    orders-topic-arn: arn:aws:sns:eu-west-2:000000000000:orders-topic

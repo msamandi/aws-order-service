@@ -1,0 +1,99 @@
+# -----------------------------
+# Java / Maven
+# -----------------------------
+/target/
+*.class
+*.jar
+*.war
+*.ear
+hs_err_pid*
+
+# Maven wrapper
+/.mvn/
+mvnw
+mvnw.cmd
+
+# Eclipse
+.classpath
+.project
+.settings/
+
+# IntelliJ
+.idea/
+*.iml
+*.iws
+/out/
+
+# VS Code
+.vscode/
+
+# -----------------------------
+# Terraform
+# -----------------------------
+# Ignore local Terraform working directory (contains provider binaries)
+/terraform/.terraform/
+
+# Keep the lock file (recommended) — un-comment if you prefer to track it
+# !/terraform/.terraform.lock.hcl
+
+# Terraform state, plan files and crash logs (never commit these)
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# -----------------------------
+# LocalStack / Testcontainers / Docker
+# -----------------------------
+# LocalStack data and docker artifacts (local developer setups)
+.localstack/
+localstack/
+
+# Testcontainers properties
+testcontainers.properties
+
+# Docker
+docker-compose.override.yml
+
+# -----------------------------
+# IDE / OS / Editor
+# -----------------------------
+# macOS
+.DS_Store
+
+# Windows
+Thumbs.db
+
+# Logs
+logs/
+*.log
+
+# Sensitive files
+.env
+*.env
+credentials.properties
+
+# Temporary files
+*.tmp
+*.swp
+*~
+
+# -----------------------------
+# Other
+# -----------------------------
+# Git LFS pointer file (if you use LFS for large files)
+*.gitattributes
+
+# Generated sources / build directories
+/generated/
+
+# Keep node_modules out if present
+node_modules/
+
+# End of .gitignore
+

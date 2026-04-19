@@ -1,0 +1,74 @@
+###############################################################################
+# Local development stack using LocalStack (AWS emulator)
+#
+# Usage:
+#   docker compose -f docker/docker-compose.yml up -d
+#   Then run the app with:  --spring.profiles.active=local
+###############################################################################
+
+version: "3.9"
+
+services:
+
+  # ── LocalStack – emulates DynamoDB, SQS, SNS ──────────────────────────────
+  localstack:
+    image: localstack/localstack:3.3
+    container_name: order-service-localstack
+    ports:
+      - "4566:4566"      # unified endpoint
+      - "4510-4559:4510-4559"
+    environment:
+      - SERVICES=dynamodb,sqs,sns
+      - DEFAULT_REGION=eu-west-2
+      - AWS_DEFAULT_REGION=eu-west-2
+      - LOCALSTACK_HOST=localhost
+      - DEBUG=0
+    volumes:
+      - localstack_data:/var/lib/localstack
+      - ./localstack-init:/etc/localstack/init/ready.d  # bootstrap scripts
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4566/_localstack/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # ── Order Service ────────────────────────────────────────────────────────────
+  order-service:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: order-service-app
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=local
+      - AWS_ACCESS_KEY_ID=test
+      - AWS_SECRET_ACCESS_KEY=test
+      - AWS_DEFAULT_REGION=eu-west-2
+      - ORDERS_TABLE_NAME=orders
+      - OUTBOX_EVENTS_TABLE_NAME=outbox-events   # added: outbox table for TransactWriteItems
+      - ORDERS_QUEUE_NAME=orders-queue
+      - ORDERS_DLQ_NAME=orders-dlq
+      - ORDERS_TOPIC_ARN=arn:aws:sns:eu-west-2:000000000000:orders-topic
+    depends_on:
+      localstack:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  adot-collector:
+    image: amazon/aws-otel-collector:latest
+    command: [ "--config=/etc/otel-collector-config.yaml" ]
+    ports:
+      - "4317:4317"   # gRPC port your app sends to
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otel-collector-config.yaml
+
+volumes:
+  localstack_data:

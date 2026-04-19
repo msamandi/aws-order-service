@@ -1,0 +1,129 @@
+###############################################################################
+# deploy.yml — Build → push → deploy to ECS Fargate on every push to main.
+#
+# Auth uses GitHub OIDC: no long-lived AWS access keys in secrets. The repo
+# must assume an IAM role whose trust policy allows
+# token.actions.githubusercontent.com with a `sub` condition matching this
+# repo. That role needs ECR push, ECS register/update, and iam:PassRole on
+# the task & execution roles — wire it up once via Terraform (or by hand)
+# and store its ARN in the `AWS_DEPLOY_ROLE_ARN` repo secret.
+#
+# Deploy flow:
+#   1. Check out the code
+#   2. Assume the deploy role via OIDC
+#   3. Log in to ECR
+#   4. Build + push an image tagged with the short git SHA (and `latest`)
+#   5. Pull the current task definition from ECS
+#   6. Render a new revision that points at the new image tag
+#   7. Deploy it and wait for service stability
+###############################################################################
+
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        default: "dev"
+        type: choice
+        options: [dev, staging, prod]
+
+# OIDC requires id-token write. Read is needed to check out the repo.
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  # Never run two deploys against the same environment in parallel — avoids
+  # racing ECS deployments and half-rolled task definitions.
+  group: deploy-${{ github.event.inputs.environment || 'dev' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment || 'dev' }}
+
+    env:
+      AWS_REGION: eu-west-2
+      ENV: ${{ github.event.inputs.environment || 'dev' }}
+      PROJECT_NAME: order-service
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Derive image tag (short git SHA)
+        id: tag
+        run: echo "sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: gha-deploy-${{ github.run_id }}
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push image
+        id: build
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          REPO: ${{ env.PROJECT_NAME }}-${{ env.ENV }}-app
+          SHA: ${{ steps.tag.outputs.sha }}
+        run: |
+          IMAGE="${REGISTRY}/${REPO}:${SHA}"
+          docker buildx build \
+            --platform linux/amd64 \
+            -f docker/Dockerfile \
+            -t "${IMAGE}" \
+            -t "${REGISTRY}/${REPO}:latest" \
+            --push \
+            .
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+
+      - name: Download current task definition
+        env:
+          FAMILY: ${{ env.PROJECT_NAME }}-${{ env.ENV }}-task
+        run: |
+          aws ecs describe-task-definition \
+            --task-definition "${FAMILY}" \
+            --query 'taskDefinition' \
+            > task-definition.json
+
+      - name: Render new task definition
+        id: render
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: app
+          image: ${{ steps.build.outputs.image }}
+
+      - name: Deploy to ECS
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v1
+        with:
+          task-definition: ${{ steps.render.outputs.task-definition }}
+          service: ${{ env.PROJECT_NAME }}-${{ env.ENV }}-svc
+          cluster: ${{ env.PROJECT_NAME }}-${{ env.ENV }}-cluster
+          wait-for-service-stability: true
+          # 10 minutes is generous — Fargate cold start + ALB health checks
+          # usually settle in 3-4 minutes.
+          wait-for-minutes: 10
+
+      - name: Deploy summary
+        if: success()
+        run: |
+          {
+            echo "### Deploy succeeded"
+            echo ""
+            echo "- Environment: \`${ENV}\`"
+            echo "- Image: \`${{ steps.build.outputs.image }}\`"
+            echo "- Git SHA: \`${{ steps.tag.outputs.sha }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

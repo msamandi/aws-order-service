@@ -1,0 +1,21 @@
+{
+  "name": "outbox-publisher",
+  "version": "1.0.0",
+  "description": "Lambda that reads DynamoDB Streams on the outbox-events table and publishes to SNS",
+  "main": "index.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@aws-sdk/client-sns": "^3.0.0",
+    "@aws-sdk/util-dynamodb": "^3.0.0"
+  },
+  "devDependencies": {
+    "jest": "^29.0.0",
+    "@types/aws-lambda": "^8.10.0"
+  },
+  "scripts": {
+    "test": "jest",
+    "build": "zip -r ../outbox-publisher.zip . -x '*.test.js' -x 'node_modules/.cache/*'"
+  }
+}
