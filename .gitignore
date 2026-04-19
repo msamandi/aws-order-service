@@ -97,3 +97,12 @@ node_modules/
 
 # End of .gitignore
 
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+.terraform.lock.hcl
